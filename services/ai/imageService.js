@@ -8,7 +8,7 @@ import { supabase } from "../../lib/supabase.js";
 // PulsePlay AI Image Model
 // =====================================
 
-const IMAGE_MODEL = "gpt-image-1-mini";
+const IMAGE_MODEL = "gpt-image-2";
 
 
 // =====================================
