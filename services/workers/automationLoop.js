@@ -1,4 +1,5 @@
 import scheduler from "./scheduler.js";
+import { isTwitchAutoPublishEnabled } from "./automationSettings.js";
 
 /**
  * In-process automation loop.
@@ -64,7 +65,8 @@ export function getAutomationStatus() {
         autoPublishEnabled:
             String(process.env.AI_AUTO_PUBLISH ?? "true")
                 .trim()
-                .toLowerCase() !== "false"
+                .toLowerCase() !== "false",
+        twitchAutoPublish: isTwitchAutoPublishEnabled()
     };
 }
 
@@ -131,7 +133,8 @@ export function startAutomationLoop() {
     intervalTimer.unref?.();
 
     console.log(
-        `Automation loop started: every ${minutes} minute(s).`
+        `Automation loop started: every ${minutes} minute(s). ` +
+        `Twitch auto-publish: ${isTwitchAutoPublishEnabled() ? "on" : "off"}.`
     );
 
     return intervalTimer;
