@@ -13,6 +13,13 @@ Each run does, in order:
 5. Sync recent Twitch VODs and poll the channel.
 6. Process the social queue (Facebook) when credentials are configured.
 
+Twitch highlights follow `AUTO_PUBLISH`, resolved in
+`services/workers/automationSettings.js`. That module is the single source of
+the default (`true`), shared by the in-process loop and `npm run scheduler`, so
+both entry points behave identically. With `AUTO_PUBLISH=false` highlights are
+queued for review, and the auto-publish gate deliberately leaves those `video`
+rows untouched instead of rejecting them.
+
 Publishing is unattended: a queued item scheduled for today or earlier is
 checked by `services/ai/autoPublishPolicy.js` and, if it passes, promoted and
 published through the existing `publisherService` (duplicate checks, atomic
@@ -49,6 +56,7 @@ Automation controls:
 | `AI_AUTO_PUBLISH_BATCH` | `5` | Max articles published per run (max 20) |
 | `AI_AUTO_PUBLISH_MAX_AGE_DAYS` | `7` | Older due items are rejected instead of published |
 | `NEWS_REFRESH_ENABLED` | `true` | Set `false` to stop the daily news desk refresh |
+| `AUTO_PUBLISH` | `true` | Publish Twitch highlights immediately; `false` queues them for review |
 | `AUTOMATION_TOKEN` | — | Shared secret for `POST /api/automation/run` |
 
 ## Manual trigger and health

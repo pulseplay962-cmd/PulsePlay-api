@@ -15,6 +15,11 @@ export const MAX_BATCH_SIZE = 20;
 // Weekly packages queue as "pending"; news desk drafts queue as "draft".
 const AUTO_PUBLISHABLE_STATUSES = new Set(["pending", "draft"]);
 
+// Content types this gate does not own. Twitch highlights are queued by the
+// poller for human review when AUTO_PUBLISH is off, so they must be left
+// untouched rather than judged -- and rejected -- as short articles.
+const REVIEW_ONLY_CONTENT_TYPES = new Set(["video"]);
+
 // A generated draft that matches any of these is never published automatically.
 const BLOCKED_PATTERNS = [
     /\[dev\]/i,
@@ -45,6 +50,12 @@ function toBoolean(value, fallback) {
 function toPositiveNumber(value, fallback) {
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+export function isAutoPublishManagedContent(item = {}) {
+    const contentType = String(item.content_type || "").trim().toLowerCase();
+
+    return !REVIEW_ONLY_CONTENT_TYPES.has(contentType);
 }
 
 export function isAutoPublishEnabled(env = process.env) {
@@ -121,6 +132,7 @@ export function evaluateAutoPublishEligibility(item = {}) {
 
 export default {
     evaluateAutoPublishEligibility,
+    isAutoPublishManagedContent,
     isAutoPublishEnabled,
     autoPublishMaxAgeDays,
     autoPublishBatchSize

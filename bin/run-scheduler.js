@@ -2,11 +2,8 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-// Default to auto-publish unless explicitly disabled
-if (typeof process.env.AUTO_PUBLISH === "undefined") {
-  process.env.AUTO_PUBLISH = "true";
-}
-
+// AUTO_PUBLISH defaults are resolved in services/workers/automationSettings.js,
+// which the in-process loop and twitchPoller share. Do not re-default it here.
 import scheduler from "../services/workers/scheduler.js";
 
 async function main(){

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
     evaluateAutoPublishEligibility,
+    isAutoPublishManagedContent,
     isAutoPublishEnabled,
     autoPublishBatchSize,
     autoPublishMaxAgeDays,
@@ -37,6 +38,13 @@ test("accepts a sourced news desk draft", () => {
 
     assert.equal(result.eligible, true);
     assert.deepEqual(result.reasons, []);
+});
+
+test("leaves review-only content types alone", () => {
+    assert.equal(isAutoPublishManagedContent({ content_type: "video" }), false);
+    assert.equal(isAutoPublishManagedContent({ content_type: "news" }), true);
+    assert.equal(isAutoPublishManagedContent({ content_type: "gaming_news" }), true);
+    assert.equal(isAutoPublishManagedContent({}), true);
 });
 
 test("rejects drafts that are not from the news desk", () => {
