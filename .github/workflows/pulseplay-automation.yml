@@ -1,0 +1,43 @@
+name: PulsePlay Content Automation
+
+# The API also runs the automation loop in-process. This workflow is a second,
+# independent trigger so content still moves when the API has spun down between
+# health checks. It is a no-op until PULSEPLAY_AUTOMATION_TOKEN is set.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulseplay-automation
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Trigger automation run
+        shell: bash
+        env:
+          AUTOMATION_TOKEN: ${{ secrets.PULSEPLAY_AUTOMATION_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${AUTOMATION_TOKEN:-}" ]; then
+            echo "PULSEPLAY_AUTOMATION_TOKEN is not configured; skipping this run."
+            exit 0
+          fi
+
+          response=$(curl --fail --silent --show-error --max-time 300 \
+            -X POST "https://pulseplay-api-yubf.onrender.com/api/automation/run" \
+            -H "Content-Type: application/json" \
+            -H "x-automation-token: ${AUTOMATION_TOKEN}" \
+            -d '{}')
+
+          echo "${response}"
