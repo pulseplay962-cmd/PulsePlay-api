@@ -1,6 +1,7 @@
 import { fetchRecentVideos, saveVideosToDB } from "../twitch.js";
 import { supabase } from "../../lib/supabase.js";
 import { createSocialPost } from "../socialQueue.js";
+import { isTwitchAutoPublishEnabled } from "./automationSettings.js";
 
 
 function createSlug(text = ""){
@@ -53,7 +54,7 @@ export async function pollAndPublishTwitch(channel, limit = 5) {
   const published = [];
 
   const autoPublish =
-    process.env.AUTO_PUBLISH === "true";
+    isTwitchAutoPublishEnabled();
 
 
 
@@ -218,7 +219,6 @@ ${v.url}
             ? new Date().toISOString()
             : null
 
-
       };
 
 
@@ -309,7 +309,6 @@ ${v.url}
             err
           );
 
-
         }
 
 
@@ -364,7 +363,6 @@ ${v.url}
             status:
               "pending"
 
-
           };
 
 
@@ -416,8 +414,8 @@ ${v.url}
             err
           );
 
-
         }
+
 
 
       }

@@ -4,6 +4,7 @@ import { publishAIContent } from "./publisherService.js";
 
 import {
     evaluateAutoPublishEligibility,
+    isAutoPublishManagedContent,
     isAutoPublishEnabled,
     autoPublishMaxAgeDays,
     autoPublishBatchSize
@@ -89,11 +90,24 @@ export async function autoPublishDueAIContent() {
         throw error;
     }
 
-    const due = (data || []).filter(
+    const rows = data || [];
+
+    // Twitch highlights queue as "video" for human review when AUTO_PUBLISH is
+    // off. Leave those rows exactly as they are instead of rejecting them.
+    const due = rows.filter(
         (item) =>
-            item.status === "pending" ||
-            (item.status === "draft" && item.content_type === "news")
+            isAutoPublishManagedContent(item) &&
+            (item.status === "pending" ||
+                (item.status === "draft" && item.content_type === "news"))
     );
+
+    const reviewOnly = rows.length - due.length;
+
+    if (reviewOnly > 0) {
+        console.log(
+            `AI auto-publish: leaving ${reviewOnly} review-only queue item(s) untouched.`
+        );
+    }
 
     if (due.length === 0) {
         console.log("AI auto-publish: no content is due today.");
