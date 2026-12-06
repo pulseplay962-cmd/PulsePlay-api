@@ -5,6 +5,16 @@ import { generateAndSaveWeeklyContent } from "../ai/contentService.js";
 import { cleanupAIQueue } from "../ai/queueCleanupService.js";
 import { autoPublishDueAIContent } from "../ai/autoPublishService.js";
 import { syncRecentStreamVods } from "../ai/streamClipService.js";
+import { getPackageWeekDates } from "./packageSchedule.js";
+
+
+// Queue rows in these states mean a weekly package item still exists.
+const ACTIVE_QUEUE_STATUSES = [
+    "pending",
+    "approved",
+    "publishing",
+    "published"
+];
 
 
 // =====================================
@@ -13,90 +23,81 @@ import { syncRecentStreamVods } from "../ai/streamClipService.js";
 
 async function processPendingSocialPosts(limit = 10) {
 
-  const { data, error } = await supabase
-    .from("social_queue")
-    .select("*")
-    .eq("status", "scheduled")
-    .order("created_at", { ascending: true })
-    .limit(limit);
+    const { data, error } = await supabase
+        .from("social_queue")
+        .select("*")
+        .eq("status", "scheduled")
+        .order("created_at", { ascending: true })
+        .limit(limit);
 
-  if (error) {
+    if (error) {
 
-    console.error(
-      "Failed fetching social queue:",
-      error
-    );
+        console.error(
+            "Failed fetching social queue:",
+            error
+        );
 
-    return [];
-
-  }
-
-
-  const results = [];
-
-
-  for (const item of data || []) {
-
-    try {
-
-      await processSocialQueueItem(item);
-
-      results.push(item.id);
-
-    } catch (err) {
-
-      console.error(
-        "Failed posting social item:",
-        err
-      );
-
+        return [];
     }
 
-  }
+    const results = [];
 
+    for (const item of data || []) {
 
-  return results;
+        try {
 
+            await processSocialQueueItem(item);
+
+            results.push(item.id);
+
+        } catch (err) {
+
+            console.error(
+                "Failed posting social item:",
+                err
+            );
+        }
+    }
+
+    return results;
 }
 
 
 // =====================================
-// Check Whether Upcoming AI Package Exists
+// Check Whether The Coming Weekly Package Exists
 // =====================================
+//
+// Coverage is checked against the Monday-Friday window the generator writes
+// for, not a flat row count: a count drifts as articles publish, which made
+// the old check regenerate five articles on every scheduler run.
 
-async function weeklyPackageExists() {
+export async function weeklyPackageExists(now = new Date()) {
 
-  const today =
-    new Date()
-      .toISOString()
-      .slice(0, 10);
+    const packageDates = getPackageWeekDates(now);
 
+    const { data, error } = await supabase
+        .from("ai_content_queue")
+        .select("scheduled_date")
+        .in("scheduled_date", packageDates)
+        .in("status", ACTIVE_QUEUE_STATUSES);
 
-  const { data, error } = await supabase
-    .from("ai_content_queue")
-    .select("id, scheduled_date, status")
-    .gte("scheduled_date", today)
-    .order("scheduled_date", { ascending: true })
-    .limit(7);
+    if (error) {
 
+        console.error(
+            "Failed checking AI weekly package:",
+            error
+        );
 
-  if (error) {
+        throw error;
+    }
 
-    console.error(
-      "Failed checking AI weekly package:",
-      error
+    const covered = new Set(
+        (data || [])
+            .map((row) => String(row.scheduled_date || "").slice(0, 10))
+            .filter(Boolean)
     );
 
-    throw error;
-
-  }
-
-
-  return (
-    Array.isArray(data) &&
-    data.length >= 7
-  );
-
+    return packageDates.every((date) => covered.has(date));
 }
 
 
@@ -106,81 +107,37 @@ async function weeklyPackageExists() {
 
 async function processWeeklyAIContent() {
 
-  console.log(
-    "Checking AI weekly content package..."
-  );
+    console.log(
+        "Checking AI weekly content package..."
+    );
 
-
-  try {
-
-    const exists =
-      await weeklyPackageExists();
-
+    const exists = await weeklyPackageExists();
 
     if (exists) {
 
-      console.log(
-        "AI weekly package already exists — skipping generation."
-      );
+        console.log(
+            "AI weekly package already exists — skipping generation."
+        );
 
-      return;
-
+        return { skipped: true, generated: 0 };
     }
 
+    console.log(
+        "AI weekly package not found — generating new package..."
+    );
+
+    const posts = await generateAndSaveWeeklyContent();
 
     console.log(
-      "AI weekly package not found — generating new package..."
+        "AI weekly package generated successfully:",
+        posts?.length || 0,
+        "posts"
     );
 
-
-    const posts =
-      await generateAndSaveWeeklyContent();
-
-
-    console.log(
-      "AI weekly package generated successfully:",
-      posts?.length || 0,
-      "posts"
-    );
-
-  } catch (err) {
-
-    console.error(
-      "AI weekly content generation error:",
-      err
-    );
-
-  }
-
-}
-
-
-// =====================================
-// Automatic AI Approval + Publishing
-// =====================================
-
-async function processAutomaticAIPublishing() {
-
-  try {
-
-    const published =
-      await autoPublishDueAIContent();
-
-    console.log(
-      "AI auto-publish processed:",
-      published.length,
-      "articles"
-    );
-
-  } catch (err) {
-
-    console.error(
-      "AI auto-publish error:",
-      err
-    );
-
-  }
-
+    return {
+        skipped: false,
+        generated: posts?.length || 0
+    };
 }
 
 
@@ -188,145 +145,190 @@ async function processAutomaticAIPublishing() {
 // Scheduler
 // =====================================
 
-const twitchChannel = process.env.TWITCH_CHANNEL || "Veiltactician";
-
 export async function runOnce() {
 
-  console.log(
-    "================================="
-  );
+    const summary = {
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        cleanupRemoved: 0,
+        weekly: { skipped: false, generated: 0 },
+        autoPublished: 0,
+        streamVodsSynced: false,
+        socialProcessed: 0,
+        errors: []
+    };
 
-  console.log(
-    "Scheduler run started"
-  );
-
-  console.log(
-    "================================="
-  );
-
-
-  // =====================================
-  // AI Queue Cleanup
-  // =====================================
-
-  try {
-
-    await cleanupAIQueue();
-
-  } catch (err) {
-
-    console.error(
-      "AI queue cleanup error:",
-      err
+    console.log(
+        "================================="
     );
 
-  }
-
-
-  // =====================================
-  // AI Weekly Content
-  // =====================================
-
-  await processWeeklyAIContent();
-
-
-  // =====================================
-  // AI Automatic Publishing
-  // =====================================
-
-  await processAutomaticAIPublishing();
-
-
-  // =====================================
-  // Twitch VOD discovery for AI Clip Command Center
-  // =====================================
-
-  try {
-    await syncRecentStreamVods(twitchChannel, 10);
-    console.log("AI stream VOD library synced.");
-  } catch (err) {
-    console.error("AI stream VOD sync error:", err);
-  }
-
-  // =====================================
-  // Twitch
-  // =====================================
-
-  const twitchChannel =
-    process.env.TWITCH_CHANNEL ||
-    "Veiltactician";
-
-
-  try {
-
-    await pollAndPublishTwitch(
-      twitchChannel,
-      5
+    console.log(
+        "Scheduler run started"
     );
 
-  } catch (err) {
-
-    console.error(
-      "Twitch poll error:",
-      err
+    console.log(
+        "================================="
     );
 
-  }
 
-
-  // =====================================
-  // Facebook
-  // =====================================
-
-  if (
-    process.env.FB_PAGE_ID &&
-    process.env.FB_PAGE_ACCESS_TOKEN
-  ) {
+    // AI Queue Cleanup
 
     try {
 
-      const posted =
-        await processPendingSocialPosts(10);
-
-
-      console.log(
-        "Social posts processed:",
-        posted.length
-      );
+        summary.cleanupRemoved = await cleanupAIQueue();
 
     } catch (err) {
 
-      console.error(
-        "Social processing error:",
-        err
-      );
+        console.error(
+            "AI queue cleanup error:",
+            err
+        );
 
+        summary.errors.push(`cleanup: ${err?.message || err}`);
     }
 
-  } else {
+
+    // AI Weekly Content
+
+    try {
+
+        summary.weekly = await processWeeklyAIContent();
+
+    } catch (err) {
+
+        console.error(
+            "AI weekly content generation error:",
+            err
+        );
+
+        summary.errors.push(`weekly content: ${err?.message || err}`);
+    }
+
+
+    // AI Automatic Publishing
+
+    try {
+
+        const published = await autoPublishDueAIContent();
+
+        summary.autoPublished = published.length;
+
+        console.log(
+            "AI auto-publish processed:",
+            published.length,
+            "articles"
+        );
+
+    } catch (err) {
+
+        console.error(
+            "AI auto-publish error:",
+            err
+        );
+
+        summary.errors.push(`auto-publish: ${err?.message || err}`);
+    }
+
+
+    // Twitch VOD discovery for AI Clip Command Center
+
+    const twitchChannel =
+        process.env.TWITCH_CHANNEL ||
+        "Veiltactician";
+
+    try {
+
+        await syncRecentStreamVods(twitchChannel, 10);
+
+        summary.streamVodsSynced = true;
+
+        console.log("AI stream VOD library synced.");
+
+    } catch (err) {
+
+        console.error("AI stream VOD sync error:", err);
+
+        summary.errors.push(`stream vods: ${err?.message || err}`);
+    }
+
+
+    // Twitch
+
+    try {
+
+        await pollAndPublishTwitch(
+            twitchChannel,
+            5
+        );
+
+    } catch (err) {
+
+        console.error(
+            "Twitch poll error:",
+            err
+        );
+
+        summary.errors.push(`twitch: ${err?.message || err}`);
+    }
+
+
+    // Facebook / social queue
+
+    if (
+        process.env.FB_PAGE_ID &&
+        process.env.FB_PAGE_ACCESS_TOKEN
+    ) {
+
+        try {
+
+            const posted =
+                await processPendingSocialPosts(10);
+
+            summary.socialProcessed = posted.length;
+
+            console.log(
+                "Social posts processed:",
+                posted.length
+            );
+
+        } catch (err) {
+
+            console.error(
+                "Social processing error:",
+                err
+            );
+
+            summary.errors.push(`social queue: ${err?.message || err}`);
+        }
+
+    } else {
+
+        console.log(
+            "FB credentials not found — skipping social queue processing."
+        );
+    }
+
+
+    summary.finishedAt = new Date().toISOString();
 
     console.log(
-      "FB credentials not found — skipping social queue processing."
+        "================================="
     );
 
-  }
+    console.log(
+        "Scheduler run complete",
+        JSON.stringify(summary)
+    );
 
+    console.log(
+        "================================="
+    );
 
-  console.log(
-    "================================="
-  );
-
-  console.log(
-    "Scheduler run complete"
-  );
-
-  console.log(
-    "================================="
-  );
-
+    return summary;
 }
 
 
 export default {
-  runOnce
+    runOnce,
+    weeklyPackageExists
 };
