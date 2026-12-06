@@ -16,11 +16,47 @@ const validItem = {
     scheduled_date: "2026-12-01"
 };
 
+const validNewsDraft = {
+    status: "draft",
+    content_type: "news",
+    title: "A complete hardware news headline",
+    body: "PulsePlay news desk article body. ".repeat(30),
+    scheduled_date: "2026-12-01",
+    source_url: "https://example.com/story"
+};
+
 test("accepts a complete pending article", () => {
     const result = evaluateAutoPublishEligibility(validItem);
 
     assert.equal(result.eligible, true);
     assert.deepEqual(result.reasons, []);
+});
+
+test("accepts a sourced news desk draft", () => {
+    const result = evaluateAutoPublishEligibility(validNewsDraft);
+
+    assert.equal(result.eligible, true);
+    assert.deepEqual(result.reasons, []);
+});
+
+test("rejects drafts that are not from the news desk", () => {
+    const result = evaluateAutoPublishEligibility({
+        ...validItem,
+        status: "draft"
+    });
+
+    assert.equal(result.eligible, false);
+    assert.ok(result.reasons.some((reason) => reason.includes("news desk")));
+});
+
+test("rejects news drafts without a source url", () => {
+    const result = evaluateAutoPublishEligibility({
+        ...validNewsDraft,
+        source_url: ""
+    });
+
+    assert.equal(result.eligible, false);
+    assert.ok(result.reasons.some((reason) => reason.includes("source_url")));
 });
 
 test("rejects content that is still marked as development or test material", () => {
@@ -49,7 +85,7 @@ test("rejects thin articles", () => {
     assert.ok(result.reasons.some((reason) => reason.includes("body")));
 });
 
-test("rejects items that are not pending", () => {
+test("rejects items that are not auto-publishable", () => {
     const result = evaluateAutoPublishEligibility({
         ...validItem,
         status: "approved"

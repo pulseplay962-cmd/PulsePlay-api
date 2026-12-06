@@ -12,6 +12,9 @@ export const DEFAULT_MAX_AGE_DAYS = 7;
 export const DEFAULT_BATCH_SIZE = 5;
 export const MAX_BATCH_SIZE = 20;
 
+// Weekly packages queue as "pending"; news desk drafts queue as "draft".
+const AUTO_PUBLISHABLE_STATUSES = new Set(["pending", "draft"]);
+
 // A generated draft that matches any of these is never published automatically.
 const BLOCKED_PATTERNS = [
     /\[dev\]/i,
@@ -70,12 +73,24 @@ export function autoPublishBatchSize(env = process.env) {
 export function evaluateAutoPublishEligibility(item = {}) {
     const reasons = [];
     const status = String(item.status || "pending").trim().toLowerCase();
+    const contentType = String(item.content_type || "").trim().toLowerCase();
     const title = String(item.title || "").trim();
     const body = String(item.body || "").trim();
     const scheduledDate = String(item.scheduled_date || "").trim();
+    const sourceUrl = String(item.source_url || "").trim();
 
-    if (status !== "pending") {
-        reasons.push(`queue status is "${status}", not "pending"`);
+    if (!AUTO_PUBLISHABLE_STATUSES.has(status)) {
+        reasons.push(`queue status is "${status}", which is not auto-publishable`);
+    }
+
+    // "draft" is reserved for the news desk. Anything else queued as a draft is
+    // incomplete work in progress and must wait for an editor.
+    if (status === "draft" && contentType !== "news") {
+        reasons.push(`draft items are only auto-published for the news desk, not "${contentType || "unknown"}"`);
+    }
+
+    if (contentType === "news" && !sourceUrl) {
+        reasons.push("news drafts must carry a source_url");
     }
 
     if (title.length < MIN_TITLE_LENGTH) {

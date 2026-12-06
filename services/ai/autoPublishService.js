@@ -74,10 +74,12 @@ export async function autoPublishDueAIContent() {
     const batchSize = autoPublishBatchSize();
     const maxAgeDays = autoPublishMaxAgeDays();
 
+    // "pending" is the weekly package; "draft" is the news desk. The policy
+    // below is what actually allows a draft through.
     const { data, error } = await supabase
         .from("ai_content_queue")
         .select("*")
-        .eq("status", "pending")
+        .in("status", ["pending", "draft"])
         .lte("scheduled_date", today)
         .order("scheduled_date", { ascending: true })
         .limit(batchSize);
@@ -87,7 +89,11 @@ export async function autoPublishDueAIContent() {
         throw error;
     }
 
-    const due = data || [];
+    const due = (data || []).filter(
+        (item) =>
+            item.status === "pending" ||
+            (item.status === "draft" && item.content_type === "news")
+    );
 
     if (due.length === 0) {
         console.log("AI auto-publish: no content is due today.");
@@ -124,13 +130,13 @@ export async function autoPublishDueAIContent() {
             continue;
         }
 
-        // Claim the item by moving pending -> approved atomically. If another
-        // run already claimed it, this returns nothing and we skip it.
+        // Claim the item by moving pending/draft -> approved atomically. If
+        // another run already claimed it, this returns nothing and we skip it.
         const { data: claimed, error: claimError } = await supabase
             .from("ai_content_queue")
             .update({ status: "approved" })
             .eq("id", item.id)
-            .eq("status", "pending")
+            .eq("status", item.status)
             .select("id")
             .maybeSingle();
 
