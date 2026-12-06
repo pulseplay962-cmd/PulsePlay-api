@@ -7,9 +7,11 @@ Each run does, in order:
 
 1. Clean up stale AI queue rows.
 2. Generate the weekly package (5 articles, Monday–Friday) when it is missing.
-3. Auto-publish due queued articles that pass the publishing gate.
-4. Sync recent Twitch VODs and poll the channel.
-5. Process the social queue (Facebook) when credentials are configured.
+3. Refresh the news desk once a day (research → drafts), unless drafts already
+   exist for today.
+4. Auto-publish due queued articles that pass the publishing gate.
+5. Sync recent Twitch VODs and poll the channel.
+6. Process the social queue (Facebook) when credentials are configured.
 
 Publishing is unattended: a queued item scheduled for today or earlier is
 checked by `services/ai/autoPublishPolicy.js` and, if it passes, promoted and
@@ -18,9 +20,11 @@ claim, image, slug, social post). Items that fail the gate are marked
 `rejected`; items that fail mid-publish are marked `failed`. Both stay visible
 in the admin AI Content Studio.
 
-The gate rejects anything that is too short, missing a scheduled date, not
-`pending`, or looks like development/test material (`[DEV]`, `[TEST]`,
-"development mode", "lorem ipsum", placeholders).
+The gate rejects anything that is too short, missing a scheduled date, in a
+non-publishable status, or looking like development/test material (`[DEV]`,
+`[TEST]`, "development mode", "lorem ipsum", placeholders). Weekly items queue
+as `pending`; news desk items queue as `draft` and those are only eligible when
+`content_type` is `news` and a `source_url` is present.
 
 ## Environment variables
 
@@ -44,6 +48,7 @@ Automation controls:
 | `AI_AUTO_PUBLISH` | `true` | Set `false` to return to approval-only publishing |
 | `AI_AUTO_PUBLISH_BATCH` | `5` | Max articles published per run (max 20) |
 | `AI_AUTO_PUBLISH_MAX_AGE_DAYS` | `7` | Older due items are rejected instead of published |
+| `NEWS_REFRESH_ENABLED` | `true` | Set `false` to stop the daily news desk refresh |
 | `AUTOMATION_TOKEN` | — | Shared secret for `POST /api/automation/run` |
 
 ## Manual trigger and health
@@ -63,6 +68,11 @@ second trigger (so content still moves if the API has spun down). It skips
 cleanly until the repository secret `PULSEPLAY_AUTOMATION_TOKEN` is set to the
 same value as the API's `AUTOMATION_TOKEN`.
 
+When a run reports phase errors (expired Facebook token, exhausted OpenAI
+credit, missing Twitch credentials) that workflow opens one `automation-alert`
+issue and comments on it on later failures, then fails the job so GitHub
+notifies you.
+
 ## Running the scheduler by hand
 
 ```bash
@@ -72,5 +82,6 @@ npm run scheduler
 
 ## Still manual
 
-- `POST /api/news/refresh-ai` (the news desk refresh) is still an admin action.
 - Clip rendering in the AI Stream Clip Studio is queued manually by design.
+- `POST /api/news/refresh-ai` remains available for an on-demand refresh with
+  the admin UI; the scheduler runs the same pipeline once a day on its own.

@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabase.js";
 import { generateAndSaveWeeklyContent } from "../ai/contentService.js";
 import { cleanupAIQueue } from "../ai/queueCleanupService.js";
 import { autoPublishDueAIContent } from "../ai/autoPublishService.js";
+import { refreshNewsDrafts, isNewsRefreshEnabled } from "../ai/newsDeskService.js";
 import { syncRecentStreamVods } from "../ai/streamClipService.js";
 import { getPackageWeekDates } from "./packageSchedule.js";
 
@@ -142,6 +143,62 @@ async function processWeeklyAIContent() {
 
 
 // =====================================
+// News Desk Refresh (once per day)
+// =====================================
+
+async function newsDraftsExistToday() {
+
+    const startOfDay =
+        `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
+
+    const { data, error } = await supabase
+        .from("ai_content_queue")
+        .select("id")
+        .eq("content_type", "news")
+        .gte("created_at", startOfDay)
+        .limit(1);
+
+    if (error) throw error;
+
+    return (data || []).length > 0;
+}
+
+async function processNewsDeskRefresh() {
+
+    if (!isNewsRefreshEnabled()) {
+
+        console.log(
+            "News desk refresh skipped: NEWS_REFRESH_ENABLED is disabled."
+        );
+
+        return { skipped: true, created: 0 };
+    }
+
+    if (await newsDraftsExistToday()) {
+
+        console.log(
+            "News desk refresh skipped: drafts already created today."
+        );
+
+        return { skipped: true, created: 0 };
+    }
+
+    const result = await refreshNewsDrafts();
+
+    console.log(
+        "News desk refresh created:",
+        result?.created || 0,
+        "draft(s)"
+    );
+
+    return {
+        skipped: false,
+        created: result?.created || 0
+    };
+}
+
+
+// =====================================
 // Scheduler
 // =====================================
 
@@ -152,6 +209,7 @@ export async function runOnce() {
         finishedAt: null,
         cleanupRemoved: 0,
         weekly: { skipped: false, generated: 0 },
+        newsDesk: { skipped: false, created: 0 },
         autoPublished: 0,
         streamVodsSynced: false,
         socialProcessed: 0,
@@ -202,6 +260,23 @@ export async function runOnce() {
         );
 
         summary.errors.push(`weekly content: ${err?.message || err}`);
+    }
+
+
+    // News Desk Refresh
+
+    try {
+
+        summary.newsDesk = await processNewsDeskRefresh();
+
+    } catch (err) {
+
+        console.error(
+            "News desk refresh error:",
+            err
+        );
+
+        summary.errors.push(`news desk: ${err?.message || err}`);
     }
 
 
