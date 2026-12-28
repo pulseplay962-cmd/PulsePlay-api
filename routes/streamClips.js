@@ -1,5 +1,6 @@
 import express from "express";
 import { requireAdmin } from "../middleware/adminAuth.js";
+import { publishStreamVod } from "../services/ai/publishStreamVod.js";
 import {
   syncRecentStreamVods,
   listStreamVods,
