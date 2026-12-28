@@ -4,7 +4,6 @@ import { publishStreamVod } from "../services/ai/publishStreamVod.js";
 import {
   syncRecentStreamVods,
   listStreamVods,
-  publishStreamVod,
   listClips,
   analyzeVodForClipCandidates,
   autoRenderTopClips,
