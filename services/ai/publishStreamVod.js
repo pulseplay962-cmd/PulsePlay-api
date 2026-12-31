@@ -3,8 +3,8 @@ import { supabase } from "../../lib/supabase.js";
 function normalizeTwitchThumbnail(url, width = 640, height = 360) {
   if (!url) return null;
   return String(url)
-    .replace(/%\\{width\\}/g, String(width))
-    .replace(/%\\{height\\}/g, String(height));
+    .replace(/%\{width\}/g, String(width))
+    .replace(/%\{height\}/g, String(height));
 }
 
 /**
