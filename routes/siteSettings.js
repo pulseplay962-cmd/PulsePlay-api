@@ -5,12 +5,29 @@ import { validateSiteSettingsPayload } from "../services/siteSettingsValidation.
 
 const router = express.Router();
 
+const PUBLIC_SETTINGS = [
+  "hero_title",
+  "hero_subtitle",
+  "website_url",
+  "twitch_channel",
+  "discord_url",
+  "youtube_url",
+  "amazon_url",
+  "throne_url",
+  "homepage_logo_url",
+  "homepage_featured_games_enabled",
+  "homepage_featured_games_limit",
+  "homepage_announcement_enabled",
+  "homepage_announcement_message",
+];
+
 // Public read-only settings are used by the homepage. Writes always require an admin session.
 router.get("/", async (_req, res) => {
   try {
     const { data, error } = await supabase
       .from("settings")
-      .select("key,value");
+      .select("key,value")
+      .in("key", PUBLIC_SETTINGS);
 
     if (error) throw error;
     res.json({ success: true, settings: data || [] });
