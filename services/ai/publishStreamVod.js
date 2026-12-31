@@ -3,8 +3,8 @@ import { supabase } from "../../lib/supabase.js";
 function normalizeTwitchThumbnail(url, width = 640, height = 360) {
   if (!url) return null;
   return String(url)
-    .replace(/%\{width\}/g, String(width))
-    .replace(/%\{height\}/g, String(height));
+    .replace(/%\\{width\\}/g, String(width))
+    .replace(/%\\{height\\}/g, String(height));
 }
 
 /**
@@ -38,22 +38,40 @@ export async function publishStreamVod(vodId, db = supabase) {
     user_login: vod.channel || process.env.TWITCH_CHANNEL || "Veiltactician"
   };
 
-  let existingQuery = db.from("videos").select("id").order("created_at", { ascending: true }).limit(1000);
-  if (twitchId) {
-    existingQuery = existingQuery.eq("twitch_id", twitchId);
-  } else if (videoRow.url) {
-    existingQuery = existingQuery.eq("url", videoRow.url);
-  } else {
+  if (!twitchId && !videoRow.url) {
     throw new Error("This VOD has neither a Twitch ID nor a URL; refusing to create an unidentifiable archive entry.");
   }
 
-  const { data: existingRows, error: existingError } = await existingQuery;
-  if (existingError) throw existingError;
+  // Search both identifiers when available. Older rows may have a URL but no
+  // twitch_id, so a successful Twitch-ID lookup must not suppress URL matching.
+  const lookupResults = await Promise.all([
+    twitchId
+      ? db.from("videos").select("id,created_at").eq("twitch_id", twitchId).limit(1000)
+      : Promise.resolve({ data: [], error: null }),
+    videoRow.url
+      ? db.from("videos").select("id,created_at").eq("url", videoRow.url).limit(1000)
+      : Promise.resolve({ data: [], error: null })
+  ]);
 
-  const existing = existingRows?.[0];
-  if ((existingRows || []).length > 1) {
+  for (const result of lookupResults) {
+    if (result.error) throw result.error;
+  }
+
+  const existingRows = [
+    ...new Map(
+      lookupResults.flatMap(result => result.data || []).map(row => [row.id, row])
+    ).values()
+  ].sort((a, b) => {
+    const timeA = new Date(a.created_at || 0).getTime() || 0;
+    const timeB = new Date(b.created_at || 0).getTime() || 0;
+    return timeA - timeB;
+  });
+
+  const existing = existingRows[0];
+  if (existingRows.length > 1) {
     console.warn("Duplicate video archive rows already exist for Twitch VOD:", {
-      twitchId,
+      twitchId: twitchId || null,
+      url: videoRow.url,
       duplicateRows: existingRows.length
     });
   }
