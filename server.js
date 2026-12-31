@@ -15,6 +15,7 @@ import recommendationsRoutes from "./routes/recommendations.js";
 import streamClipsRoutes from "./routes/streamClips.js";
 import podConceptRoutes from "./routes/podConceptRoutes.js";
 import automationRoutes from "./routes/automation.js";
+import siteSettingsRoutes from "./routes/siteSettings.js";
 
 import { startAutomationLoop } from "./services/workers/automationLoop.js";
 
@@ -91,6 +92,7 @@ app.use("/api/ai/pod/concepts", podConceptRoutes);
 
 console.log("Loading automation routes...");
 app.use("/api/automation", automationRoutes);
+app.use("/api/settings", siteSettingsRoutes);
 
 console.log("Affiliate recommendation routes mounted at /api/recommendations");
 console.log("Printful routes mounted at /api/printful");
